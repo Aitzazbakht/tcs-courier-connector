@@ -59,16 +59,20 @@ export default async function handler(req, res) {
     // Facebook sends the owner back here (/meta-callback is rewritten to this). The signed state proves this server started the sign-in.
     res.setHeader("Cache-Control", "no-store");
     const back = (q) => res.writeHead(302, { Location: "/orders/" + encodeURIComponent(process.env.CONNECTOR_KEY || "") + "?meta=" + q + "#connections" }).end();
+    // The redirect carries the private page key, so nothing is redirected until the signed state is proven (also for "cancelled").
+    if (!meta.metaEnabled() || !meta.stateOk(url.searchParams.get("state"))) return res.status(400).send("This Meta sign-in link is not valid or has expired. Open your app and press Connect again.");
     if (url.searchParams.get("error")) return back("denied");
-    if (!meta.metaEnabled() || !meta.stateOk(url.searchParams.get("state")) || !url.searchParams.get("code")) return res.status(400).send("This Meta sign-in link is not valid or has expired. Go back to the Profit tab and press Connect Meta Ads again.");
+    if (!url.searchParams.get("code")) return res.status(400).send("This Meta sign-in link is not valid or has expired. Go back to the Profit tab and press Connect Meta Ads again.");
     try { await meta.connect(url.searchParams.get("code")); return back("ok"); } catch (e) { return back("failed"); }
   }
   if (req.method === "GET" && url.searchParams.get("googlecb")) {
     // Google sends the owner back here (/google-callback is rewritten to this). The signed state proves this server started the sign-in.
     res.setHeader("Cache-Control", "no-store");
     const back = (q) => res.writeHead(302, { Location: "/orders/" + encodeURIComponent(process.env.CONNECTOR_KEY || "") + "?google=" + q + "#connections" }).end();
+    // The redirect carries the private page key, so nothing is redirected until the signed state is proven (also for "cancelled").
+    if (!google.googleEnabled() || !google.stateOk(url.searchParams.get("state"))) return res.status(400).send("This Google sign-in link is not valid or has expired. Open your app and press Connect again.");
     if (url.searchParams.get("error")) return back("denied");
-    if (!google.googleEnabled() || !google.stateOk(url.searchParams.get("state")) || !url.searchParams.get("code")) return res.status(400).send("This Google sign-in link is not valid or has expired. Go back and press Connect Google Ads again.");
+    if (!url.searchParams.get("code")) return res.status(400).send("This Google sign-in link is not valid or has expired. Go back and press Connect Google Ads again.");
     try { await google.connect(url.searchParams.get("code")); return back("ok"); } catch (e) { return back("failed"); }
   }
   if (!keyOk(url.searchParams.get("key"))) return res.status(403).json({ error: "Forbidden" });
