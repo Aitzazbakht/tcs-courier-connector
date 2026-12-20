@@ -2012,7 +2012,7 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
     <div class="toolbar">
       <label class="field">From <input type="date" id="rtFrom"></label>
       <label class="field">To <input type="date" id="rtTo"></label>
-      <div class="seg" id="rtPreset"><button type="button" data-d="7">Weekly</button><button type="button" data-d="30">Last 30 days</button><button type="button" data-d="0" class="on">All</button></div>
+      <div class="seg" id="rtPreset"><button type="button" data-d="7">Weekly</button><button type="button" data-d="30" class="on">Last 30 days</button><button type="button" data-d="0">All</button></div>
       <button class="btn" id="rtRun">Show returns</button>
       <button class="btn" id="rtRefresh" data-tip="Ask TCS again for every return reason instead of using the saved ones.">Refresh TCS</button>
       <span class="stats" id="rtMeta" style="margin-left:auto"></span>
@@ -4615,12 +4615,12 @@ $("#blkStoreF").onchange = renderBlocked;
 /* ---------- Return orders tab ---------- */
 const rtStLabel = (r) => r.status.key === "custom" ? r.status.text : (RT_LABEL[r.status.key] || "No status");
 function rtDates(n) { const f = n ? dashDay(n - 1) : RT_START; $("#rtFrom").value = f < RT_START ? RT_START : f; $("#rtTo").value = dashDay(0); }
-function rtDefaults() { rt.status = "none"; rt.reason = ""; rt.q = ""; rt.sort = "new"; $("#rtSearch").value = ""; $("#rtSort").value = "new"; document.querySelectorAll("#rtPreset button").forEach(x => x.classList.toggle("on", x.dataset.d === "0")); }
-// Every time the tab is opened: all parcels booked since 21 Oct, newest booking first, only returns with no status yet.
+function rtDefaults() { rt.status = "none"; rt.reason = ""; rt.q = ""; rt.sort = "new"; $("#rtSearch").value = ""; $("#rtSort").value = "new"; document.querySelectorAll("#rtPreset button").forEach(x => x.classList.toggle("on", x.dataset.d === "30")); }
+// Every time the tab is opened: the last 30 days, newest booking first, only returns with no status yet.
 function ensureReturns() {
   $("#rtFrom").min = RT_START; $("#rtTo").min = RT_START;
   const f0 = $("#rtFrom").value, t0 = $("#rtTo").value;
-  rtDefaults(); rtDates(0);
+  rtDefaults(); rtDates(30);
   if (!rt.data || f0 !== $("#rtFrom").value || t0 !== $("#rtTo").value) { if (!rt.loading) loadReturns(false); } else renderReturns();
 }
 async function loadReturns(refresh) {
@@ -4643,13 +4643,13 @@ async function loadReturns(refresh) {
   finally { if (my === rt.seq) { rt.loading = false; $("#rtRefresh").disabled = false; } }
 }
 function rtCount() { if (!rt.data) return; const n = rt.data.rows.filter(r => !r.status.key && r.id).length; $("#cReturns").textContent = n || "0"; }
-function rtKey(r) { return r.status.key === "custom" ? "c:" + String(r.status.text).toLowerCase() : (r.status.key || "none"); }
+function rtKey(r) { if (!r.id && !r.rts) return "unmatched"; return r.status.key === "custom" ? "c:" + String(r.status.text).toLowerCase() : (r.status.key || "none"); }
 function renderReturns() {
   if (!rt.data) return;
   const rows = rt.data.rows, stc = {}, rzc = {}, ctx = {}, ctn = {};
   rows.forEach(r => { const k = rtKey(r); stc[k] = (stc[k] || 0) + 1; if (r.status.key === "custom") { ctx[k] = r.status.text; ctn[k] = (ctn[k] || 0) + 1; } if (r.reason) rzc[r.reason.code] = (rzc[r.reason.code] || 0) + 1; });
   const customs = Object.keys(ctx).sort((a, b) => ctn[b] - ctn[a] || ctx[a].localeCompare(ctx[b]));
-  const stList = [["none", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"]].concat(customs.map(k => [k, ctx[k]]), [["rts", "RTS"], ["rebooked", "Rebooked"]]);
+  const stList = [["none", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"]].concat(customs.map(k => [k, ctx[k]]), [["rts", "RTS"], ["rebooked", "Rebooked"], ["unmatched", "Unmatched (no Shopify order)"]]);
   const ss = $("#rtStatus"), rz = $("#rtReason");
   ss.innerHTML = '<option value="">All statuses (' + rows.length + ")</option>" + stList.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + " (" + (stc[x[0]] || 0) + ")</option>").join("");
   ss.value = rt.status; if (ss.value !== rt.status) { rt.status = ""; ss.value = ""; }
