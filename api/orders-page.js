@@ -2026,8 +2026,8 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
     <div id="rtSum" class="rtsum"></div>
     <p class="note">Parcels TCS sent back, shown by the day they were booked (nothing before 21 Oct). Set a status when you contact the customer. Parcels marked <b>rts</b> in the shipper advice sheet are read from it every time and shown as RTS (never rebooked). <b>Book this order</b> creates a new cash-on-delivery order in the same store with the same items, address and prices, already marked WhatsApp-confirmed and tagged Rebooked, and marks this return as rebooked.</p>
     <div class="sheet"><div class="scroll"><table>
-      <thead><tr><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Book</th></tr></thead>
-      <tbody id="rtBody"><tr><td colspan="8" class="empty">Open this tab to load the returns.</td></tr></tbody>
+      <thead><tr><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th></tr></thead>
+      <tbody id="rtBody"><tr><td colspan="9" class="empty">Open this tab to load the returns.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>What the reason codes mean</summary><div id="rtLegend"></div></details>
   </section>
@@ -3744,8 +3744,8 @@ function mxEl_items() { return mxmEl ? mxmEl.body.querySelectorAll(".mxm-q,.mxm-
   }; }
 const RT_START = "2026-10-21";
 const rt = { data: null, loading: false, seq: 0, status: "none", reason: "", sort: "new", q: "" };
-const RT_ST = [["", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"], ["custom", "Custom text"], ["rebooked", "Rebooked"]];
-const RT_LABEL = { "": "No status", contacted: "Contacted", reorder: "Reorder confirm", dontneed: "Don't need", rts: "RTS", rebooked: "Rebooked" };
+const RT_ST = [["", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"], ["custom", "Custom text"], ["rebooked", "Rebooked"], ["waiting", "Waiting for reply"], ["notbooked", "Not booked"]];
+const RT_LABEL = { "": "No status", contacted: "Contacted", reorder: "Reorder confirm", dontneed: "Don't need", rts: "RTS", rebooked: "Rebooked", waiting: "Waiting for reply", notbooked: "Not booked" };
 /* ---------- Sheets tab ---------- */
 const SH = { list: [], sid: "", tid: "", rows: [], q: "", limit: 300, sel: -1, q2: [], busy: false };
 const shUser = () => { let u = ""; try { u = localStorage.getItem("shUser") || ""; } catch (e) {} return u || ($("#shUser") && $("#shUser").value.trim()) || "Someone"; };
@@ -4630,7 +4630,7 @@ async function loadReturns(refresh) {
   // Show returns stays usable while an earlier load is still running: the newest request wins and an older answer is ignored.
   const my = ++rt.seq;
   rt.loading = true; $("#rtRefresh").disabled = true;
-  $("#rtBody").innerHTML = '<tr><td colspan="8" class="empty">Reading returned parcels from TCS for ' + esc(from) + " to " + esc(to) + " and matching them to your orders… this can take up to a minute when TCS is slow.</td></tr>";
+  $("#rtBody").innerHTML = '<tr><td colspan="9" class="empty">Reading returned parcels from TCS for ' + esc(from) + " to " + esc(to) + " and matching them to your orders… this can take up to a minute when TCS is slow.</td></tr>";
   try {
     const got = await post({ action: "returns_list", from, to, refresh: !!refresh });
     if (my !== rt.seq) return;
@@ -4639,7 +4639,7 @@ async function loadReturns(refresh) {
     if (rt.data.warnings.length) log(rt.data.warnings.join("  ·  "));
     $("#rtLegend").innerHTML = '<div class="rtleg">' + Object.keys(rt.data.reasons).map(k => '<span><b class="chip ' + (k === "RD" ? "bad" : "wait") + '">' + k + "</b> " + esc(rt.data.reasons[k]) + "</span>").join("") + "</div>";
     renderReturns();
-  } catch (e) { if (my !== rt.seq) return; rt.data = null; $("#rtBody").innerHTML = '<tr><td colspan="8" class="empty">Couldn\'t load returns: ' + esc(e.message) + "</td></tr>"; }
+  } catch (e) { if (my !== rt.seq) return; rt.data = null; $("#rtBody").innerHTML = '<tr><td colspan="9" class="empty">Couldn\'t load returns: ' + esc(e.message) + "</td></tr>"; }
   finally { if (my === rt.seq) { rt.loading = false; $("#rtRefresh").disabled = false; } }
 }
 function rtCount() { if (!rt.data) return; const n = rt.data.rows.filter(r => !r.status.key && r.id).length; $("#cReturns").textContent = n || "0"; }
@@ -4649,7 +4649,7 @@ function renderReturns() {
   const rows = rt.data.rows, stc = {}, rzc = {}, ctx = {}, ctn = {};
   rows.forEach(r => { const k = rtKey(r); stc[k] = (stc[k] || 0) + 1; if (r.status.key === "custom") { ctx[k] = r.status.text; ctn[k] = (ctn[k] || 0) + 1; } if (r.reason) rzc[r.reason.code] = (rzc[r.reason.code] || 0) + 1; });
   const customs = Object.keys(ctx).sort((a, b) => ctn[b] - ctn[a] || ctx[a].localeCompare(ctx[b]));
-  const stList = [["none", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"]].concat(customs.map(k => [k, ctx[k]]), [["rts", "RTS"], ["rebooked", "Rebooked"], ["unmatched", "Unmatched (no Shopify order)"]]);
+  const stList = [["none", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"]].concat(customs.map(k => [k, ctx[k]]), [["waiting", "Waiting for reply"], ["rts", "RTS"], ["rebooked", "Rebooked"], ["notbooked", "Not booked"], ["unmatched", "Unmatched (no Shopify order)"]]);
   const ss = $("#rtStatus"), rz = $("#rtReason");
   ss.innerHTML = '<option value="">All statuses (' + rows.length + ")</option>" + stList.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + " (" + (stc[x[0]] || 0) + ")</option>").join("");
   ss.value = rt.status; if (ss.value !== rt.status) { rt.status = ""; ss.value = ""; }
@@ -4668,15 +4668,20 @@ function renderReturns() {
     const rc = r.reason ? '<span class="chip ' + (r.reason.code === "RD" ? "bad" : "wait") + ' rtr" data-tip="' + esc(r.reason.label + (r.reason.text ? " · TCS: " + r.reason.text : "")) + '">' + esc(r.reason.code) + "</span>" : '<span class="sub">checking…</span>';
     const cur = rtKey(r);
     const opts = [["none", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"]].map(x => opt(x[0] === "none" ? "" : x[0], x[1], cur === x[0])).join("") +
-      customs.map(k => opt(k, ctx[k], cur === k, ctx[k])).join("") + opt("rts", "RTS", cur === "rts") + opt("rebooked", "Rebooked", cur === "rebooked") + opt("custom", "New custom text…", false);
+      customs.map(k => opt(k, ctx[k], cur === k, ctx[k])).join("") + opt("waiting", "Waiting for reply", cur === "waiting") + opt("notbooked", "Not booked", cur === "notbooked") + opt("rts", "RTS", cur === "rts") + opt("rebooked", "Rebooked", cur === "rebooked") + opt("custom", "New custom text…", false);
     const stc2 = r.rts ? '<span class="chip bad rtr" data-tip="Marked rts in the shipper advice sheet. Change it there.">RTS</span><div class="sub">Shipper advice sheet' + (r.rts.day ? " · " + esc(r.rts.day) : "") + "</div>" : r.id ? '<select class="rtsel" data-id="' + esc(r.id) + '" aria-label="Status">' + opts + '</select><input class="rtcustom" data-id="' + esc(r.id) + '" placeholder="Type the new status" hidden>' : '<span class="sub">No matching order</span>';
+    const none = '<span class="sub">–</span>', mbtn = (t) => '<button type="button" class="link rtmsg" data-id="' + esc(r.id) + '">' + t + "</button>";
+    const ask = r.status.key === "rts" || r.status.key === "rebooked" || r.rebookedAs || !r.canBook ? none
+      : r.status.key === "notbooked" ? '<span class="chip bad">Customer said No</span><div class="sub">' + mbtn("Ask again") + "</div>"
+      : r.status.key === "waiting" ? '<span class="chip wait">Waiting for reply</span><div class="sub">' + mbtn("Send again") + "</div>"
+      : '<button type="button" class="btn rtmsg" data-id="' + esc(r.id) + '">Send message</button>' + (r.msgErr ? '<div class="rterr">Not sent: ' + esc(r.msgErr) + "</div>" : "");
     const book = r.status.key === "rts" ? '<span class="chip bad">RTS, not sent again</span>' : r.rebookedAs ? '<span class="chip ok">Rebooked ' + esc(r.rebookedAs) + "</span>" : r.status.key === "rebooked" ? '<span class="chip ok">Rebooked</span>' : r.loose && !r.loose.confident ? '<span class="sub">Not sure this is the right order, so it is not booked from here</span>' : r.canBook ? '<button class="btn primary rtbook" data-id="' + esc(r.id) + '">' + (r.err ? "Try again" : "Book this order") + "</button>" + (r.err ? '<div class="rterr">No order was created: ' + esc(r.err) + "</div>" : "") : '<span class="sub">–</span>';
     return "<tr><td>" + esc(r.customer || "–") + '<div class="sub">' + (r.phone ? '<a href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : "") + "</div></td>" +
       '<td><span class="order">' + esc(r.order || "–") + "</span>" + (r.storeLabel ? storeBadge(r) : "") + '<div class="sub">' + (r.booked ? "Booked " + esc(r.booked) + " · " : "") + esc(r.tcsState) + "</div>" + (!r.id ? '<div class="sub">No Shopify order found for this parcel</div>' : r.loose ? '<div class="sub" data-tip="This parcel was booked outside the app, so the order was found by the customer name ' + esc(r.loose.how === "name and amount" ? "and amount" : "and city") + '.">' + (r.loose.confident ? "Order found by name and amount" : "Possible match: check it in Shopify") + "</div>" : "") + '<div class="sub"><a href="https://www.tcsexpress.com/track/' + esc(r.cn) + '" target="_blank" rel="noopener">' + esc(r.cn) + "</a></div></td>" +
       '<td><div class="rtaddrv">' + esc(r.address || "–") + '<div class="sub">' + esc(r.city) + "</div></div>" + (r.canBook ? '<button type="button" class="link rtedit" data-id="' + esc(r.id) + '">Edit address</button>' +
         '<div class="rtaddr" hidden><textarea class="rta" rows="3" placeholder="New address">' + esc(r.address) + '</textarea><input class="rtc" placeholder="City" value="' + esc(r.city) + '"><input class="rtp" type="tel" placeholder="New phone (optional)"><div class="rtab"><button type="button" class="btn primary rtasave" data-id="' + esc(r.id) + '">Save address</button><button type="button" class="btn rtacancel">Cancel</button></div></div>' : "") + "</td>" +
-      "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + book + "</td></tr>";
-  }).join("") : '<tr><td colspan="8" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
+      "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + ask + "</td><td>" + book + "</td></tr>";
+  }).join("") : '<tr><td colspan="9" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
   rtCount();
 }
 async function rtSaveStatus(id, key, text) {
@@ -4708,6 +4713,18 @@ $("#rtBody").addEventListener("click", async (e) => {
       renderReturns();
     } catch (x) { sv.disabled = false; sv.textContent = "Save address"; let m = f.querySelector(".rterr"); if (!m) { m = document.createElement("div"); m.className = "rterr"; f.appendChild(m); } m.textContent = "Not saved: " + x.message; }
     return;
+  }
+  const mg = e.target.closest(".rtmsg");
+  if (mg) {
+    const r = rt.data.rows.find(x => x.id === mg.dataset.id); if (!r) return;
+    if (!confirm("Send a WhatsApp message to " + (r.customer || "this customer") + " (" + (r.phone || "no phone") + ")?  It tells them order " + r.order + " came back" + (r.reason ? " (" + r.reason.label + ")" : "") + " and asks if they want it sent again, with Yes and No buttons. Yes books a new confirmed order, No marks it Not booked.")) return;
+    mg.disabled = true; mg.textContent = "Sending…";
+    try {
+      const d = await post({ action: "return_message", id: r.id, reason: r.reason ? r.reason.code : "" });
+      r.status = d.status; r.msgErr = "";
+      log("Message sent to " + (r.customer || r.order) + ". Waiting for their Yes or No.");
+    } catch (x) { r.msgErr = x.message; log("Couldn't send the message: " + x.message); }
+    renderReturns(); return;
   }
   const b = e.target.closest(".rtbook"); if (!b) return;
   const r = rt.data.rows.find(x => x.id === b.dataset.id); if (!r) return;
@@ -4797,7 +4814,7 @@ function renderStuck() {
     '<td class="num">' + rs(r.cod) + "</td>" +
     '<td class="num">' + (r.lastDays == null ? '<span class="sub">no date from TCS</span>' : (r.lastDays === 0 ? "Today" : r.lastDays === 1 ? "Yesterday" : r.lastDays + " days ago") + '<div class="sub">' + esc(r.lastDay) + "</div>") + "</td>" +
     '<td class="num"><span class="dpill ' + esc(r.band) + '">' + r.days + '</span><div class="sub">booked ' + esc(r.bookedDay || "?") + "</div></td></tr>").join("")
-    : '<tr><td colspan="8" class="empty">' + (rows.length ? "No stuck parcels match these filters." : "No parcels are in process.") + "</td></tr>";
+    : '<tr><td colspan="9" class="empty">' + (rows.length ? "No stuck parcels match these filters." : "No parcels are in process.") + "</td></tr>";
   document.querySelectorAll("[data-skb]").forEach(b => b.onclick = () => { pr.sk.band = pr.sk.band === b.dataset.skb ? "" : b.dataset.skb; renderStuck(); });
 }
 function prSetView(v) { pr.v = v; $("#prListWrap").hidden = v !== "list"; $("#prStuckWrap").hidden = v !== "stuck"; document.querySelectorAll("#prView button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); if (v === "stuck") renderStuck(); }
