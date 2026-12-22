@@ -192,7 +192,7 @@ export default async function handler(req, res) {
     }
     if (body.action === "return_status") return res.status(200).json(await setReturnStatus(String(body.id || ""), String(body.status || ""), String(body.text || "")));
     if (body.action === "return_address") return res.status(200).json(await setReturnAddress(String(body.id || ""), { address: body.address, city: body.city, phone: body.phone }));
-    if (body.action === "return_message") return res.status(200).json(await sendReturnMessage(String(body.id || ""), String(body.reason || "")));
+    if (body.action === "return_message") return res.status(200).json(await sendReturnMessage(String(body.id || ""), String(body.reason || ""), body.status ? String(body.status) : ""));
     if (body.action === "return_rebook") return res.status(200).json(await rebookReturn(String(body.id || "")));
     if (body.action === "problems") {
       return res.status(200).json({ problems: await notify.listProblems() });

@@ -2024,10 +2024,11 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
       <label class="field">Search <input type="search" id="rtSearch" placeholder="Name, phone, order, CN, product"></label>
     </div>
     <div id="rtSum" class="rtsum"></div>
+    <div id="rtBulk" class="rtsum" hidden><span class="chip" id="rtSelN"></span><button type="button" class="btn primary" id="rtSendSel">Send message to selected</button><button type="button" class="btn" id="rtClearSel">Clear</button></div>
     <p class="note">Parcels TCS sent back, shown by the day they were booked (nothing before 21 Oct). Set a status when you contact the customer. Parcels marked <b>rts</b> in the shipper advice sheet are read from it every time and shown as RTS (never rebooked). <b>Book this order</b> creates a new cash-on-delivery order in the same store with the same items, address and prices, already marked WhatsApp-confirmed and tagged Rebooked, and marks this return as rebooked.</p>
     <div class="sheet"><div class="scroll"><table>
-      <thead><tr><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th></tr></thead>
-      <tbody id="rtBody"><tr><td colspan="9" class="empty">Open this tab to load the returns.</td></tr></tbody>
+      <thead><tr><th style="width:30px"><input type="checkbox" id="rtAll" aria-label="Select all"></th><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th></tr></thead>
+      <tbody id="rtBody"><tr><td colspan="10" class="empty">Open this tab to load the returns.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>What the reason codes mean</summary><div id="rtLegend"></div></details>
   </section>
@@ -2050,7 +2051,7 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
     </details>
     <div class="sheet"><div class="scroll"><table>
       <thead><tr><th>CN</th><th>Order</th><th>Booked</th><th>Delivered</th><th>City</th><th>Status</th><th>Payment</th><th class="n">COD amount</th><th class="n">Charges</th></tr></thead>
-      <tbody id="cpBody"><tr><td colspan="9" class="empty">Open this tab to load the payments.</td></tr></tbody>
+      <tbody id="cpBody"><tr><td colspan="10" class="empty">Open this tab to load the payments.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>Payments received by day</summary><div class="sheet"><div class="scroll"><table>
       <thead><tr><th>Payment date</th><th>Billing week</th><th class="n">Parcels</th><th class="n">COD paid</th><th class="n">Delivery charges of the week</th><th class="n">Returned parcels' charges</th><th class="n">Tax withheld (2% + 2%)</th><th class="n">Estimated deposit</th></tr></thead>
@@ -2077,7 +2078,7 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
     </div>
     <div class="sheet"><div class="scroll"><table>
       <thead><tr><th>Ticket</th><th>Parcel</th><th>Customer</th><th>Address</th><th>Products</th><th class="n">COD</th><th>TCS says</th><th class="n">Waiting</th><th></th></tr></thead>
-      <tbody id="adBody"><tr><td colspan="9" class="empty">Open this tab to load the tickets.</td></tr></tbody>
+      <tbody id="adBody"><tr><td colspan="10" class="empty">Open this tab to load the tickets.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>The answers TCS accepts</summary><div id="adActs"></div></details>
   </section>
@@ -2213,7 +2214,7 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
         <th class="num" data-sort="deliveredAmount">Delivered amount</th><th class="num" data-sort="returnedAmount">Returned amount</th>
         <th data-sort="deliveredPctClosed" style="min-width:150px">Delivered %</th><th class="num" data-sort="deliveredAmountPct">Amount delivered %</th>
       </tr></thead>
-      <tbody id="repBody"><tr><td colspan="9" class="empty">Open this tab to load the report.</td></tr></tbody>
+      <tbody id="repBody"><tr><td colspan="10" class="empty">Open this tab to load the report.</td></tr></tbody>
     </table></div></div>
     <p class="note" style="margin-top:12px" id="repNote">Data comes from TCS bulk inquiry: every parcel booked in the date range with its status, city and COD value, the same source as the TCS portal dashboard. Parcels are picked by booking date. Delivered % is delivered ÷ (delivered + returned), so parcels still on the way don't count against you. Returned includes parcels on their way back. Cancelled bookings are left out. Delivered amount and Returned amount are the COD values of those parcels. Amount delivered % is delivered amount ÷ (delivered + returned amount). If TCS bulk inquiry is unavailable the page falls back to payment data, load sheets and Shopify orders.</p>
   </section>
@@ -3743,7 +3744,7 @@ function mxEl_items() { return mxmEl ? mxmEl.body.querySelectorAll(".mxm-q,.mxm-
     return r;
   }; }
 const RT_START = "2026-10-21";
-const rt = { data: null, loading: false, seq: 0, status: "none", reason: "", sort: "new", q: "" };
+const rt = { sel: new Set(), data: null, loading: false, seq: 0, status: "none", reason: "", sort: "new", q: "" };
 const RT_ST = [["", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"], ["custom", "Custom text"], ["rebooked", "Rebooked"], ["waiting", "Waiting for reply"], ["notbooked", "Not booked"]];
 const RT_LABEL = { "": "No status", contacted: "Contacted", reorder: "Reorder confirm", dontneed: "Don't need", rts: "RTS", rebooked: "Rebooked", waiting: "Waiting for reply", notbooked: "Not booked" };
 /* ---------- Sheets tab ---------- */
@@ -3925,16 +3926,16 @@ async function loadCodPay() {
   if (cp.loading) return;
   const from = $("#cpFrom").value, to = $("#cpTo").value || from; if (!from) return log("Pick a start date.");
   cp.loading = true; $("#cpRun").disabled = true;
-  $("#cpBody").innerHTML = '<tr><td colspan="9" class="empty">Reading payments from TCS…</td></tr>';
+  $("#cpBody").innerHTML = '<tr><td colspan="10" class="empty">Reading payments from TCS…</td></tr>';
   try {
     // TCS answers one request at a time, so the range is read in 10-day blocks first (each kept for 20 minutes), then shown.
     for (let i = 0; i < 12; i++) {
       const p = await post({ action: "cod_prepare", from, to });
       if (!p.missing) break;
-      $("#cpBody").innerHTML = '<tr><td colspan="9" class="empty">Reading payments from TCS: ' + (p.blocks - p.missing) + " of " + p.blocks + " blocks done…</td></tr>";
+      $("#cpBody").innerHTML = '<tr><td colspan="10" class="empty">Reading payments from TCS: ' + (p.blocks - p.missing) + " of " + p.blocks + " blocks done…</td></tr>";
     }
     cp.data = await post({ action: "cod_payments", from, to }); $("#cpMeta").textContent = cp.data.rows.length + " parcels booked " + from + " to " + to; renderCodPay(); }
-  catch (e) { cp.data = null; $("#cpBody").innerHTML = '<tr><td colspan="9" class="empty">Couldn\'t load payments: ' + esc(e.message) + "</td></tr>"; }
+  catch (e) { cp.data = null; $("#cpBody").innerHTML = '<tr><td colspan="10" class="empty">Couldn\'t load payments: ' + esc(e.message) + "</td></tr>"; }
   finally { cp.loading = false; $("#cpRun").disabled = false; }
 }
 function renderCodPay() {
@@ -3955,7 +3956,7 @@ function renderCodPay() {
   const amt = (r) => r.paid ? rs(r.amountPaid) : r.cod != null ? "~ " + rs(r.cod) : '<span class="sub">not known</span>';
   $("#cpBody").innerHTML = list.length ? list.slice(0, 1500).map(r =>
     '<tr class="cp-' + esc(r.band || "") + '"><td><a href="https://www.tcsexpress.com/track/' + esc(r.cn) + '" target="_blank" rel="noopener">' + esc(r.cn) + "</a></td><td>" + esc(r.order || "–") + "</td><td>" + esc(r.booked) + "</td><td>" + esc(r.delivered || "–") + "</td><td>" + esc(r.city) + "</td><td>" + esc(r.status) + "</td><td>" + pay(r) + '</td><td class="num">' + amt(r) + '</td><td class="num">' + rs(r.charges) + "</td></tr>").join("")
-    : '<tr><td colspan="9" class="empty">' + (d.rows.length ? "Nothing matches these filters." : "No parcels booked in this range.") + "</td></tr>";
+    : '<tr><td colspan="10" class="empty">' + (d.rows.length ? "Nothing matches these filters." : "No parcels booked in this range.") + "</td></tr>";
   const up = d.upcoming ? '<tr style="font-style:italic"><td>~ ' + esc(d.upcoming.expectedPay) + " (expected)</td><td>" + esc(d.upcoming.weekFrom.slice(5)) + " to " + esc(d.upcoming.weekTo.slice(5)) + " (so far)</td>" + '<td class="num">' + d.upcoming.parcels + '</td><td class="num">' + rs(d.upcoming.cod) + '</td><td class="num">' + rs(Math.round(d.upcoming.charges)) + '</td><td class="num">' + rs(Math.round(d.upcoming.returnedCharges)) + '</td><td class="num">' + rs(Math.round(d.upcoming.tax)) + '</td><td class="num"><b>~ ' + rs(d.upcoming.estimatedDeposit) + "</b></td></tr>" + '<tr><td colspan="8" class="sub">Expected next payment: every delivered parcel TCS has not paid yet (' + d.upcoming.carriedOver + " carried over from the last billing week, " + d.upcoming.thisWeek + " delivered so far this week). The carried-over parcels' delivery charges were already deducted in the last payment, so only this week's deliveries are charged here" + (d.upcoming.unknownAmount ? "; " + d.upcoming.unknownAmount + " parcels without a known amount are left out" : "") + ". It grows as more parcels are delivered this week, and it is an estimate.</td></tr>" : "";
   $("#cpDays").innerHTML = d.payments.length ? up + d.payments.map(p => "<tr><td>" + esc(p.date) + "</td><td>" + (p.weekFrom ? esc(p.weekFrom.slice(5)) + " to " + esc(p.weekTo.slice(5)) : "–") + '</td><td class="num">' + p.parcels + '</td><td class="num">' + rs(p.amount) + '</td><td class="num">' + rs(Math.round(p.weekCharges != null ? p.weekCharges : p.charges)) + '</td><td class="num">' + rs(Math.round(p.returnedCharges || 0)) + '</td><td class="num">' + rs(Math.round(p.tax || 0)) + '</td><td class="num"><b>~ ' + rs(p.estimatedDeposit) + "</b></td></tr>").join("") + '<tr><td colspan="8" class="sub">Estimated deposit = COD paid, minus the delivery charges of every parcel delivered in that billing week (TCS deducts a parcel\'s charges in the week it was delivered, even when its COD is paid in a later payment), minus the charges on parcels returned that week, minus the two 2% taxes TCS withholds. It is an estimate, within about 1 to 3 percent of TCS\'s own weekly statement, because the TCS data does not say which returned parcels belong to which week. Returns booked before the first date of the range are not counted.</td></tr>' : '<tr><td colspan="8" class="empty">No payments yet in this range.</td></tr>';
 }
@@ -3968,9 +3969,9 @@ const ad = { data: null, loading: false };
 function ensureAdvice() { if (!ad.data && !ad.loading) loadAdvice(); }
 async function loadAdvice() {
   if (ad.loading) return; ad.loading = true; $("#adRefresh").disabled = true;
-  $("#adBody").innerHTML = '<tr><td colspan="9" class="empty">Reading tickets from TCS…</td></tr>';
+  $("#adBody").innerHTML = '<tr><td colspan="10" class="empty">Reading tickets from TCS…</td></tr>';
   try { ad.data = await post({ action: "advice_list" }); renderAdvice(); if (ad.data.warnings.length) log(ad.data.warnings.join("  ·  ")); }
-  catch (e) { ad.data = null; $("#adBody").innerHTML = '<tr><td colspan="9" class="empty">Couldn\'t load tickets: ' + esc(e.message) + "</td></tr>"; }
+  catch (e) { ad.data = null; $("#adBody").innerHTML = '<tr><td colspan="10" class="empty">Couldn\'t load tickets: ' + esc(e.message) + "</td></tr>"; }
   finally { ad.loading = false; $("#adRefresh").disabled = false; }
 }
 function renderAdvice() {
@@ -3987,7 +3988,7 @@ function renderAdvice() {
     '<td class="num">' + (r.cod && r.cod.cod_amount != null ? rs(r.cod.cod_amount) : (typeof r.cod === "number" ? rs(r.cod) : "–")) + "</td>" +
     "<td>" + esc(r.status) + '<div class="sub">' + esc(r.remarks) + (r.when ? " · " + esc(r.when) : "") + "</div></td>" +
     '<td class="num">' + (r.days == null ? '<span class="sub">unknown</span>' : '<span class="wpill ' + esc(r.band) + '">' + (r.days === 0 ? "today" : r.days + (r.days === 1 ? " day" : " days")) + "</span>") + '</td><td><button class="btn" data-adans="' + i + '">Answer…</button></td></tr>').join("")
-    : '<tr><td colspan="9" class="empty">No tickets are waiting for your advice.</td></tr>';
+    : '<tr><td colspan="10" class="empty">No tickets are waiting for your advice.</td></tr>';
   document.querySelectorAll("[data-adans]").forEach(b => b.onclick = () => adOpen(+b.dataset.adans));
   $("#adActs").innerHTML = d.actions.map(a => "<p><b>" + esc(a.name) + "</b>" + (a.details.length ? ": " + a.details.map(x => esc(x.name)).join(", ") : "") + "</p>").join("");
 }
@@ -4464,7 +4465,7 @@ function mkRender() {
     $("#mkHead").innerHTML = "<tr><th>#</th><th>Customer</th><th>Phone</th><th class=\"n\">Orders</th><th class=\"n\">Total spent</th><th class=\"n\">Average</th><th>Last order</th><th>Products bought</th><th>Offer</th></tr>";
     $("#mkBody").innerHTML = list.length ? list.slice(0, mk.shown).map((x, i) =>
       "<tr><td>" + (i + 1) + "</td><td><strong>" + esc(x.name || "–") + '</strong><div class="sub">' + esc(x.city) + (x.stores.house && x.stores.herbs ? " · both stores" : x.stores.herbs ? " · Herbs" : "") + "</div></td><td>" + esc(x.phone || "–") + '</td><td class="n"><strong>' + x.orders + '</strong></td><td class="n">' + rs(x.spent) + '</td><td class="n">' + rs(Math.round(x.spent / x.orders)) + "</td><td>" + esc(pkDay(x.last)) + "</td><td>" + esc(x.products.join(" · ")) + "</td><td>" + (mk.offers[x.phone] ? '<span class="chip ok" data-tip="Code ' + esc(mk.offers[x.phone][0]) + '">Sent ' + esc(pkDay(mk.offers[x.phone][1])) + "</span>" + mkStatChip(x.phone) : "–") + "</td></tr>").join("")
-      : '<tr><td colspan="9" class="empty">No customers match.</td></tr>';
+      : '<tr><td colspan="10" class="empty">No customers match.</td></tr>';
   } else {
     const ok = new Set(c.all.filter(c.okC).map(x => x.key));
     let list = c.orders.filter(o => { const key = /^03\d{9}$/.test(o.p) ? o.p : "o" + o.s + o.n; return (c.g === "all" || ok.has(key)) && c.hit(o.c + " " + o.p + " " + o.n); });
@@ -4630,7 +4631,7 @@ async function loadReturns(refresh) {
   // Show returns stays usable while an earlier load is still running: the newest request wins and an older answer is ignored.
   const my = ++rt.seq;
   rt.loading = true; $("#rtRefresh").disabled = true;
-  $("#rtBody").innerHTML = '<tr><td colspan="9" class="empty">Reading returned parcels from TCS for ' + esc(from) + " to " + esc(to) + " and matching them to your orders… this can take up to a minute when TCS is slow.</td></tr>";
+  $("#rtBody").innerHTML = '<tr><td colspan="10" class="empty">Reading returned parcels from TCS for ' + esc(from) + " to " + esc(to) + " and matching them to your orders… this can take up to a minute when TCS is slow.</td></tr>";
   try {
     const got = await post({ action: "returns_list", from, to, refresh: !!refresh });
     if (my !== rt.seq) return;
@@ -4639,7 +4640,7 @@ async function loadReturns(refresh) {
     if (rt.data.warnings.length) log(rt.data.warnings.join("  ·  "));
     $("#rtLegend").innerHTML = '<div class="rtleg">' + Object.keys(rt.data.reasons).map(k => '<span><b class="chip ' + (k === "RD" ? "bad" : "wait") + '">' + k + "</b> " + esc(rt.data.reasons[k]) + "</span>").join("") + "</div>";
     renderReturns();
-  } catch (e) { if (my !== rt.seq) return; rt.data = null; $("#rtBody").innerHTML = '<tr><td colspan="9" class="empty">Couldn\'t load returns: ' + esc(e.message) + "</td></tr>"; }
+  } catch (e) { if (my !== rt.seq) return; rt.data = null; $("#rtBody").innerHTML = '<tr><td colspan="10" class="empty">Couldn\'t load returns: ' + esc(e.message) + "</td></tr>"; }
   finally { if (my === rt.seq) { rt.loading = false; $("#rtRefresh").disabled = false; } }
 }
 function rtCount() { if (!rt.data) return; const n = rt.data.rows.filter(r => !r.status.key && r.id).length; $("#cReturns").textContent = n || "0"; }
@@ -4671,18 +4672,44 @@ function renderReturns() {
       customs.map(k => opt(k, ctx[k], cur === k, ctx[k])).join("") + opt("waiting", "Waiting for reply", cur === "waiting") + opt("notbooked", "Not booked", cur === "notbooked") + opt("rts", "RTS", cur === "rts") + opt("rebooked", "Rebooked", cur === "rebooked") + opt("custom", "New custom text…", false);
     const stc2 = r.rts ? '<span class="chip bad rtr" data-tip="Marked rts in the shipper advice sheet. Change it there.">RTS</span><div class="sub">Shipper advice sheet' + (r.rts.day ? " · " + esc(r.rts.day) : "") + "</div>" : r.id ? '<select class="rtsel" data-id="' + esc(r.id) + '" aria-label="Status">' + opts + '</select><input class="rtcustom" data-id="' + esc(r.id) + '" placeholder="Type the new status" hidden>' : '<span class="sub">No matching order</span>';
     const none = '<span class="sub">–</span>', mbtn = (t) => '<button type="button" class="link rtmsg" data-id="' + esc(r.id) + '">' + t + "</button>";
+    const asked = r.asked || r.status.key === "waiting";
     const ask = r.status.key === "rts" || r.status.key === "rebooked" || r.rebookedAs || !r.canBook ? none
       : r.status.key === "notbooked" ? '<span class="chip bad">Customer said No</span><div class="sub">' + mbtn("Ask again") + "</div>"
-      : r.status.key === "waiting" ? '<span class="chip wait">Waiting for reply</span><div class="sub">' + mbtn("Send again") + "</div>"
+      : asked ? '<span class="chip wait">Message sent, waiting</span><div class="sub">' + mbtn("Send again") + "</div>"
       : '<button type="button" class="btn rtmsg" data-id="' + esc(r.id) + '">Send message</button>' + (r.msgErr ? '<div class="rterr">Not sent: ' + esc(r.msgErr) + "</div>" : "");
+    const cbx = r.canBook && !r.rebookedAs && r.status.key !== "rts" && r.status.key !== "rebooked" ? '<input type="checkbox" class="rtck" data-id="' + esc(r.id) + '"' + (rt.sel.has(r.id) ? " checked" : "") + ' aria-label="Select">' : "";
     const book = r.status.key === "rts" ? '<span class="chip bad">RTS, not sent again</span>' : r.rebookedAs ? '<span class="chip ok">Rebooked ' + esc(r.rebookedAs) + "</span>" : r.status.key === "rebooked" ? '<span class="chip ok">Rebooked</span>' : r.loose && !r.loose.confident ? '<span class="sub">Not sure this is the right order, so it is not booked from here</span>' : r.canBook ? '<button class="btn primary rtbook" data-id="' + esc(r.id) + '">' + (r.err ? "Try again" : "Book this order") + "</button>" + (r.err ? '<div class="rterr">No order was created: ' + esc(r.err) + "</div>" : "") : '<span class="sub">–</span>';
-    return "<tr><td>" + esc(r.customer || "–") + '<div class="sub">' + (r.phone ? '<a href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : "") + "</div></td>" +
+    return "<tr><td>" + cbx + "</td><td>" + esc(r.customer || "–") + '<div class="sub">' + (r.phone ? '<a href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : "") + "</div></td>" +
       '<td><span class="order">' + esc(r.order || "–") + "</span>" + (r.storeLabel ? storeBadge(r) : "") + '<div class="sub">' + (r.booked ? "Booked " + esc(r.booked) + " · " : "") + esc(r.tcsState) + "</div>" + (!r.id ? '<div class="sub">No Shopify order found for this parcel</div>' : r.loose ? '<div class="sub" data-tip="This parcel was booked outside the app, so the order was found by the customer name ' + esc(r.loose.how === "name and amount" ? "and amount" : "and city") + '.">' + (r.loose.confident ? "Order found by name and amount" : "Possible match: check it in Shopify") + "</div>" : "") + '<div class="sub"><a href="https://www.tcsexpress.com/track/' + esc(r.cn) + '" target="_blank" rel="noopener">' + esc(r.cn) + "</a></div></td>" +
       '<td><div class="rtaddrv">' + esc(r.address || "–") + '<div class="sub">' + esc(r.city) + "</div></div>" + (r.canBook ? '<button type="button" class="link rtedit" data-id="' + esc(r.id) + '">Edit address</button>' +
         '<div class="rtaddr" hidden><textarea class="rta" rows="3" placeholder="New address">' + esc(r.address) + '</textarea><input class="rtc" placeholder="City" value="' + esc(r.city) + '"><input class="rtp" type="tel" placeholder="New phone (optional)"><div class="rtab"><button type="button" class="btn primary rtasave" data-id="' + esc(r.id) + '">Save address</button><button type="button" class="btn rtacancel">Cancel</button></div></div>' : "") + "</td>" +
       "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + ask + "</td><td>" + book + "</td></tr>";
-  }).join("") : '<tr><td colspan="9" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
+  }).join("") : '<tr><td colspan="10" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
+  const okIds = new Set(list.filter(r => r.canBook && !r.rebookedAs && r.status.key !== "rts" && r.status.key !== "rebooked").map(r => r.id));
+  rt.sel.forEach(i => { if (!okIds.has(i)) rt.sel.delete(i); });
+  const ALL = $("#rtAll"); ALL.checked = okIds.size > 0 && [...okIds].every(i => rt.sel.has(i)); ALL.disabled = !okIds.size; ALL.dataset.ids = [...okIds].join(",");
+  $("#rtBulk").hidden = !rt.sel.size; $("#rtSelN").textContent = rt.sel.size + " selected";
   rtCount();
+}
+// Send the "do you want it again?" WhatsApp message to one return. setStatus = also set that status (used by "working").
+async function rtAsk(r, setStatus) {
+  const d = await post({ action: "return_message", id: r.id, reason: r.reason ? r.reason.code : "", status: setStatus || "" });
+  r.status = d.status; r.asked = true; r.msgErr = "";
+  return d;
+}
+// The "working" status sends the message by itself, once.
+async function rtWorking(id, text) {
+  const r = rt.data.rows.find(x => x.id === id); if (!r) return;
+  try {
+    if (r.canBook && !r.asked && r.status.key !== "waiting") {
+      await rtAsk(r, text);
+      log("Status working, and the message was sent to " + (r.customer || r.order) + ". Waiting for their Yes or No.");
+    } else {
+      const d = await post({ action: "return_status", id, status: "custom", text }); r.status = d.status;
+      log("Status working." + (r.asked ? " The message was already sent to this customer." : " No message sent: this order can't be rebooked from here."));
+    }
+  } catch (e) { r.msgErr = e.message; log("Couldn't send the message: " + e.message + ". The status was not changed."); }
+  renderReturns();
 }
 async function rtSaveStatus(id, key, text) {
   const r = rt.data.rows.find(x => x.id === id); if (!r) return;
@@ -4695,9 +4722,13 @@ $("#rtBody").addEventListener("change", (e) => {
     const row = t.closest("tr"), inp = row.querySelector(".rtcustom"), o = t.selectedOptions[0];
     if (t.value === "custom") { inp.hidden = false; inp.focus(); return; }
     inp.hidden = true;
-    if (t.value.slice(0, 2) === "c:") rtSaveStatus(t.dataset.id, "custom", o.dataset.t || "");
+    if (t.value.slice(0, 2) === "c:" && String(o.dataset.t || "").trim().toLowerCase() === "working") rtWorking(t.dataset.id, "working");
+    else if (t.value.slice(0, 2) === "c:") rtSaveStatus(t.dataset.id, "custom", o.dataset.t || "");
     else rtSaveStatus(t.dataset.id, t.value, "");
-  } else if (t.classList.contains("rtcustom")) { if (t.value.trim()) rtSaveStatus(t.dataset.id, "custom", t.value.trim()); }
+  } else if (t.classList.contains("rtck")) {
+    if (t.checked) rt.sel.add(t.dataset.id); else rt.sel.delete(t.dataset.id);
+    renderReturns();
+  } else if (t.classList.contains("rtcustom")) { if (t.value.trim()) { if (t.value.trim().toLowerCase() === "working") rtWorking(t.dataset.id, "working"); else rtSaveStatus(t.dataset.id, "custom", t.value.trim()); } }
 });
 $("#rtBody").addEventListener("click", async (e) => {
   const ed = e.target.closest(".rtedit"), cx = e.target.closest(".rtacancel"), sv = e.target.closest(".rtasave");
@@ -4720,8 +4751,7 @@ $("#rtBody").addEventListener("click", async (e) => {
     if (!confirm("Send a WhatsApp message to " + (r.customer || "this customer") + " (" + (r.phone || "no phone") + ")?  It tells them order " + r.order + " came back" + (r.reason ? " (" + r.reason.label + ")" : "") + " and asks if they want it sent again, with Yes and No buttons. Yes books a new confirmed order, No marks it Not booked.")) return;
     mg.disabled = true; mg.textContent = "Sending…";
     try {
-      const d = await post({ action: "return_message", id: r.id, reason: r.reason ? r.reason.code : "" });
-      r.status = d.status; r.msgErr = "";
+      await rtAsk(r, "");
       log("Message sent to " + (r.customer || r.order) + ". Waiting for their Yes or No.");
     } catch (x) { r.msgErr = x.message; log("Couldn't send the message: " + x.message); }
     renderReturns(); return;
@@ -4740,6 +4770,22 @@ $("#rtBody").addEventListener("click", async (e) => {
 $("#rtSum").addEventListener("click", (e) => { const b = e.target.closest("[data-rtf]"); if (!b) return; rt.status = rt.status === b.dataset.rtf ? "" : b.dataset.rtf; renderReturns(); });
 $("#rtStatus").onchange = () => { rt.status = $("#rtStatus").value; renderReturns(); };
 $("#rtReason").onchange = () => { rt.reason = $("#rtReason").value; renderReturns(); };
+
+$("#rtAll").onchange = () => { const ids = ($("#rtAll").dataset.ids || "").split(",").filter(Boolean); ids.forEach(i => { if ($("#rtAll").checked) rt.sel.add(i); else rt.sel.delete(i); }); renderReturns(); };
+$("#rtClearSel").onclick = () => { rt.sel.clear(); renderReturns(); };
+$("#rtSendSel").onclick = async () => {
+  const rows = [...rt.sel].map(i => rt.data.rows.find(x => x.id === i)).filter(Boolean), fresh = rows.filter(r => !r.asked && r.status.key !== "waiting");
+  if (!fresh.length) return log("Every selected customer was already messaged. Use Send again on a row if you want to ask again.");
+  if (!confirm("Send the WhatsApp message to " + fresh.length + " customer" + (fresh.length === 1 ? "" : "s") + (rows.length > fresh.length ? " (" + (rows.length - fresh.length) + " already asked are skipped)" : "") + "?  Each gets Yes and No buttons. Yes books a new confirmed order, No marks it Not booked.")) return;
+  const b = $("#rtSendSel"); b.disabled = true; let ok = 0, bad = 0;
+  for (const r of fresh) {
+    b.textContent = "Sending " + (ok + bad + 1) + " of " + fresh.length + "…";
+    try { await rtAsk(r, ""); ok++; rt.sel.delete(r.id); } catch (e) { bad++; r.msgErr = e.message; }
+  }
+  b.disabled = false; b.textContent = "Send message to selected";
+  log(ok + " message" + (ok === 1 ? "" : "s") + " sent" + (bad ? ", " + bad + " failed (see the red text in the Ask customer column)" : "") + ".");
+  renderReturns();
+};
 $("#rtSort").onchange = () => { rt.sort = $("#rtSort").value; renderReturns(); };
 $("#rtSearch").oninput = () => { rt.q = $("#rtSearch").value; renderReturns(); };
 // Picking a date shows that range after a short pause, so nothing has to be pressed.
@@ -4814,7 +4860,7 @@ function renderStuck() {
     '<td class="num">' + rs(r.cod) + "</td>" +
     '<td class="num">' + (r.lastDays == null ? '<span class="sub">no date from TCS</span>' : (r.lastDays === 0 ? "Today" : r.lastDays === 1 ? "Yesterday" : r.lastDays + " days ago") + '<div class="sub">' + esc(r.lastDay) + "</div>") + "</td>" +
     '<td class="num"><span class="dpill ' + esc(r.band) + '">' + r.days + '</span><div class="sub">booked ' + esc(r.bookedDay || "?") + "</div></td></tr>").join("")
-    : '<tr><td colspan="9" class="empty">' + (rows.length ? "No stuck parcels match these filters." : "No parcels are in process.") + "</td></tr>";
+    : '<tr><td colspan="10" class="empty">' + (rows.length ? "No stuck parcels match these filters." : "No parcels are in process.") + "</td></tr>";
   document.querySelectorAll("[data-skb]").forEach(b => b.onclick = () => { pr.sk.band = pr.sk.band === b.dataset.skb ? "" : b.dataset.skb; renderStuck(); });
 }
 function prSetView(v) { pr.v = v; $("#prListWrap").hidden = v !== "list"; $("#prStuckWrap").hidden = v !== "stuck"; document.querySelectorAll("#prView button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); if (v === "stuck") renderStuck(); }
@@ -4837,7 +4883,7 @@ async function runReport() {
   if (from > to) return log("The From date is after the To date.");
   rep.loading = true; $("#repRun").disabled = true; log("");
   $("#repCards").innerHTML = ""; $("#repCharts").innerHTML = "";
-  $("#repBody").innerHTML = '<tr><td colspan="9" class="empty">Pulling parcels from TCS… this can take up to a minute for longer ranges.</td></tr>';
+  $("#repBody").innerHTML = '<tr><td colspan="10" class="empty">Pulling parcels from TCS… this can take up to a minute for longer ranges.</td></tr>';
   try {
     rep.data = await post({ action: "delivery_report", from, to });
     renderReport();
@@ -4845,7 +4891,7 @@ async function runReport() {
   } catch (e) {
     rep.data = null;
     $("#cDelivery").textContent = "–"; $("#repCharts").innerHTML = "";
-    $("#repBody").innerHTML = '<tr><td colspan="9" class="empty">Couldn\'t load the report: ' + esc(e.message) + "</td></tr>";
+    $("#repBody").innerHTML = '<tr><td colspan="10" class="empty">Couldn\'t load the report: ' + esc(e.message) + "</td></tr>";
   } finally { rep.loading = false; $("#repRun").disabled = false; }
 }
 function statusLine(map) {
@@ -5057,7 +5103,7 @@ function renderCities() {
     "<td>" + (c.deliveredPctClosed == null ? '<span class="sub">None finished yet</span>' : "<strong>" + c.deliveredPctClosed + "%</strong>" +
       '<div class="meter"><i style="width:' + c.deliveredPctClosed + '%"></i></div>') + "</td>" +
     '<td class="num">' + (c.deliveredAmountPct == null ? "–" : "<strong>" + c.deliveredAmountPct + "%</strong>") + "</td></tr>").join("")
-    : '<tr><td colspan="9" class="empty">' + (q ? "No city matches your search." : "No parcels booked in this date range.") + "</td></tr>";
+    : '<tr><td colspan="10" class="empty">' + (q ? "No city matches your search." : "No parcels booked in this date range.") + "</td></tr>";
 }
 document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
   const k = th.dataset.sort;
