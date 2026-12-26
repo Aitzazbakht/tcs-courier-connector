@@ -2146,15 +2146,15 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
       <label class="field">Show <select id="mkLimit"><option value="0">All</option><option value="100">Top 100</option><option value="200">Top 200</option><option value="500">Top 500</option><option value="1000">Top 1000</option><option value="2000">Top 2000</option></select></label>
       <label class="field">Store <select id="mkStore"><option value="all">Both stores</option><option value="house">Chitral House</option><option value="herbs">Chitral Herbs</option></select></label>
       <label class="field">Last order <select id="mkLast"><option value="any">Any time</option><option value="0-30">Within 30 days</option><option value="30-90">30 to 90 days ago</option><option value="90+">Over 90 days ago</option></select></label>
-      <label class="field">Offer <select id="mkOffer"><option value="all">Any</option><option value="none">Not sent yet</option><option value="sent">Already sent</option></select></label>
+      <label class="field">Offer <select id="mkOffer"><option value="all">Any</option><option value="none">Not sent yet</option><option value="sent">Already sent</option><option value="bought">Already sent, bought</option><option value="notbought">Already sent, not bought</option><option value="gift">Year-end gift sent</option></select></label>
       <label class="field"><input type="search" id="mkSearch" placeholder="Search name, phone or order"></label>
     </div>
     <div class="toolbar" id="mkOfferBar">
       <label class="field">Group name <input type="text" id="mkGroupName" maxlength="40" placeholder="e.g. Last order 30-90 days" style="width:200px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--surface);color:var(--ink)"></label>
       <label class="field">Daily limit <input type="number" id="mkCap" min="1" max="2000" value="1500" style="width:80px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--surface);color:var(--ink)"></label>
-      <label class="field">Message <select id="mkTpl"><option value="img">With picture (ch_reorder_offer_img)</option><option value="text">Text only (ch_reorder_offer)</option></select></label>
-      <label class="field">Code valid for <select id="mkDays2"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select></label>
-      <button class="btn primary" id="mkSend" data-tip="Sends each customer shown below (customers view) their own one-time 10% code on WhatsApp. Customers who already got an offer are skipped. Stops at the daily limit.">Send 10% offer to shown customers</button>
+      <label class="field">Message <select id="mkTpl"><option value="img">With picture (ch_yearend_gift_img)</option><option value="text">Text only (ch_yearend_gift)</option></select></label>
+      <span class="stats">Year-end gift: codes valid until 31 Dec 2026, 11:59 pm</span>
+      <button class="btn primary" id="mkSend" data-tip="Sends each customer shown below (customers view) their own one-time 10% code on WhatsApp. Customers who got the earlier 10% offer get the gift too; nobody gets the gift twice. Stops at the daily limit.">Send 10% offer to shown customers</button>
       <button class="btn" id="mkTest" data-tip="Sends the offer message for the first customer below to a phone number you type. Nothing is marked as sent.">Send a test</button>
       <button class="btn" id="mkResBtn" data-tip="Counts how many of the codes were used on an order.">Check results</button>
       <span class="stats" id="mkOfferMeta" style="margin-left:auto"></span>
@@ -2363,7 +2363,7 @@ applyPreset("30d");
 let tot = { data: null, loading: false };
 let pr = { data: null, loading: false };
 let ab = { data: null, loading: false };
-let mk = { rows: [], at: null, loaded: false, loading: false, view: "customers", shown: 100, excluded: 0, offers: {}, today: 0, sending: false };
+let mk = { rows: [], at: null, loaded: false, loading: false, view: "customers", shown: 100, excluded: 0, offers: {}, gift: {}, bought: null, checking: false, today: 0, sending: false };
 function ensureReport() { if (!rep.data && !rep.loading) runReport(); }
 
 /* ---------- total delivery report (one order day, both stores + local rider) ---------- */
@@ -4451,20 +4451,41 @@ function mkCompute() {
   return { orders, all, counts, g, okC, hit, revenue: orders.reduce((s, o) => s + o.a, 0) };
 }
 var mkView = [];
+// "Sent" and "bought" are about the earlier 10% offer. Bought = an order used that customer's code.
+function mkOfferOk(ph, of) {
+  const sent = !!mk.offers[ph];
+  if (of === "none") return !sent && !mk.gift[ph];
+  if (of === "sent") return sent;
+  if (of === "gift") return !!mk.gift[ph];
+  if (of === "bought" || of === "notbought") return sent && !!mk.bought && mk.bought.has(ph) === (of === "bought");
+  return true;
+}
+function mkKeepBought(d) {
+  // If one store could not be read, "not bought" would be wrong for its customers.
+  if ((d.warnings || []).length) return log("Couldn't check who bought: " + d.warnings.join("; "));
+  mk.bought = new Set(d.bought || []);
+}
+async function mkLoadBought() {
+  if (mk.checking) return;
+  mk.checking = true; log("Checking who bought with the earlier offer…");
+  try { mkKeepBought(await post({ action: "mk_results" })); if (mk.bought) log("Done checking who bought."); }
+  catch (e) { log("Couldn't check who bought: " + e.message); }
+  mk.checking = false; mkRender();
+}
 function mkRender() {
   if (!mk.rows.length) return;
   mkSortOptions();
   const c = mkCompute(), sort = $("#mkSort").value, lim = Number($("#mkLimit").value);
   if (mk.view === "customers") {
     const of = $("#mkOffer").value;
-    let list = c.all.filter(x => c.okC(x) && c.hit(x.name + " " + x.phone) && (of === "all" || (of === "sent") === !!mk.offers[x.phone]) && mkLastOk(x));
+    let list = c.all.filter(x => c.okC(x) && c.hit(x.name + " " + x.phone) && mkOfferOk(x.phone, of) && mkLastOk(x));
     const by = { spend: (x, y) => y.spent - x.spent, orders: (x, y) => y.orders - x.orders || y.spent - x.spent, avg: (x, y) => y.spent / y.orders - x.spent / x.orders, recent: (x, y) => (y.last > x.last ? 1 : -1), oldest: (x, y) => (x.last > y.last ? 1 : -1), name: (x, y) => String(x.name).localeCompare(String(y.name)), random: (x, y) => mkRnd(x.key) - mkRnd(y.key) };
     list.sort(by[sort] || by.spend);
     if (lim) list = list.slice(0, lim);
     mkView = list;
     $("#mkHead").innerHTML = "<tr><th>#</th><th>Customer</th><th>Phone</th><th class=\"n\">Orders</th><th class=\"n\">Total spent</th><th class=\"n\">Average</th><th>Last order</th><th>Products bought</th><th>Offer</th></tr>";
     $("#mkBody").innerHTML = list.length ? list.slice(0, mk.shown).map((x, i) =>
-      "<tr><td>" + (i + 1) + "</td><td><strong>" + esc(x.name || "–") + '</strong><div class="sub">' + esc(x.city) + (x.stores.house && x.stores.herbs ? " · both stores" : x.stores.herbs ? " · Herbs" : "") + "</div></td><td>" + esc(x.phone || "–") + '</td><td class="n"><strong>' + x.orders + '</strong></td><td class="n">' + rs(x.spent) + '</td><td class="n">' + rs(Math.round(x.spent / x.orders)) + "</td><td>" + esc(pkDay(x.last)) + "</td><td>" + esc(x.products.join(" · ")) + "</td><td>" + (mk.offers[x.phone] ? '<span class="chip ok" data-tip="Code ' + esc(mk.offers[x.phone][0]) + '">Sent ' + esc(pkDay(mk.offers[x.phone][1])) + "</span>" + mkStatChip(x.phone) : "–") + "</td></tr>").join("")
+      "<tr><td>" + (i + 1) + "</td><td><strong>" + esc(x.name || "–") + '</strong><div class="sub">' + esc(x.city) + (x.stores.house && x.stores.herbs ? " · both stores" : x.stores.herbs ? " · Herbs" : "") + "</div></td><td>" + esc(x.phone || "–") + '</td><td class="n"><strong>' + x.orders + '</strong></td><td class="n">' + rs(x.spent) + '</td><td class="n">' + rs(Math.round(x.spent / x.orders)) + "</td><td>" + esc(pkDay(x.last)) + "</td><td>" + esc(x.products.join(" · ")) + "</td><td>" + mkOfferCell(x.phone) + "</td></tr>").join("")
       : '<tr><td colspan="10" class="empty">No customers match.</td></tr>';
   } else {
     const ok = new Set(c.all.filter(c.okC).map(x => x.key));
@@ -4489,21 +4510,27 @@ function mkRender() {
   $("#mkNote").textContent = (mk.excluded ? mk.excluded.toLocaleString("en-PK") + " cancelled, voided, refunded or fake orders are left out. " : "") + "Customers are matched by phone number across both stores. Returned parcels are not excluded yet, because Shopify does not record TCS returns.";
 }
 
+function mkOfferCell(ph) {
+  const chip = (v, word) => '<span class="chip ok" data-tip="Code ' + esc(v[0]) + '">' + word + " " + esc(pkDay(v[1])) + "</span>";
+  const old = mk.offers[ph], gift = mk.gift[ph];
+  if (!old && !gift) return "–";
+  return (old ? chip(old, "Sent") + (mk.bought && mk.bought.has(ph) ? ' <span class="chip ok">Bought</span>' : "") : "") + (gift ? " " + chip(gift, "Gift") : "") + mkStatChip(ph);
+}
 async function loadMkOffers() {
-  try { const d = await post({ action: "mk_offers" }); mk.offers = d.sent || {}; mk.status = d.status || {}; mk.today = d.today || 0; $("#mkOfferMeta").textContent = d.total.toLocaleString("en-PK") + " offers sent so far · " + d.today.toLocaleString("en-PK") + " today"; if (mk.rows.length) mkRender(); }
+  try { const d = await post({ action: "mk_offers" }); mk.offers = d.sent || {}; mk.gift = d.gift || {}; mk.status = d.status || {}; mk.today = d.today || 0; $("#mkOfferMeta").textContent = d.total.toLocaleString("en-PK") + " year-end gifts sent · " + d.today.toLocaleString("en-PK") + " today"; if (mk.rows.length) mkRender(); }
   catch (e) { $("#mkOfferMeta").textContent = "Couldn't load the sent-offers list: " + e.message; }
 }
 async function mkSendOffers() {
   if (mk.sending) { mk.stop = true; return log("Stopping after the current batch…"); }
   if (mk.view !== "customers") return log("Switch to the Customers view to send offers.");
-  const cap = Number($("#mkCap").value) || 1500, days = Number($("#mkDays2").value) || 14;
+  const cap = Number($("#mkCap").value) || 1500;
   const grp = $("#mkGroupName").value.trim();
   if (!grp) return log("Type a Group name first (for example: Last order 30-90 days), so the results can be compared by group.");
-  const todo = mkView.filter(x => /^03\d{9}$/.test(x.phone) && !mk.offers[x.phone]);
+  const todo = mkView.filter(x => /^03\d{9}$/.test(x.phone) && !mk.gift[x.phone]);
   const room = Math.max(0, cap - mk.today), n = Math.min(todo.length, room);
-  if (!todo.length) return log("Nobody to message: every customer shown has already been sent an offer, or has no valid mobile number.");
+  if (!todo.length) return log("Nobody to message: every customer shown has already been sent the year-end gift, or has no valid mobile number.");
   if (!n) return log("The daily limit of " + cap + " is already used up today.");
-  if (!confirm("Send a unique one-time 10% code on WhatsApp to " + n.toLocaleString("en-PK") + " customer" + (n === 1 ? "" : "s") + (todo.length > n ? " (the daily limit allows " + n + " of the " + todo.length + " shown)" : "") + "?\n\nEstimated message cost: about Rs " + Math.round(n * 13.5).toLocaleString("en-PK") + ". Each code is valid for " + days + " days and works once.")) return;
+  if (!confirm("Send a unique one-time 10% code on WhatsApp to " + n.toLocaleString("en-PK") + " customer" + (n === 1 ? "" : "s") + (todo.length > n ? " (the daily limit allows " + n + " of the " + todo.length + " shown)" : "") + "?\n\nEstimated message cost: about Rs " + Math.round(n * 13.5).toLocaleString("en-PK") + ". Each code works once and is valid until 31 December 2026, 11:59 pm.")) return;
   mk.sending = true; mk.stop = false; $("#mkSend").textContent = "Stop sending";
   let ok = 0, fail = 0, skip = 0;
   const list = todo.slice(0, n);
@@ -4511,7 +4538,7 @@ async function mkSendOffers() {
     for (let i = 0; i < list.length && !mk.stop; i += 15) {
       const batch = list.slice(i, i + 15).map(x => ({ phone: x.phone, name: x.name, store: x.store }));
       log("Sending offers… " + (ok + fail + skip) + " of " + list.length);
-      const d = await post({ action: "mk_send", items: batch, days, cap, image: $("#mkTpl").value === "img", group: grp });
+      const d = await post({ action: "mk_send", items: batch, cap, image: $("#mkTpl").value === "img", group: grp });
       d.results.forEach(r => { if (r.ok) ok++; else if (r.skipped) skip++; else { fail++; if (fail <= 3) log("Couldn't send to " + r.phone + ": " + r.error); } });
       await loadMkOffers();
       if (fail >= 10 && ok === 0) { log("Stopped: the first sends all failed. Check that the template is approved."); break; }
@@ -4521,17 +4548,18 @@ async function mkSendOffers() {
   log(ok + " offer" + (ok === 1 ? "" : "s") + " sent" + (skip ? ", " + skip + " skipped" : "") + (fail ? ", " + fail + " failed" : "") + ".");
 }
 $("#mkSend").onclick = mkSendOffers;
-$("#mkOffer").onchange = () => { mk.shown = 100; mkRender(); };
+$("#mkOffer").onchange = () => { mk.shown = 100; mkRender(); if (/bought/.test($("#mkOffer").value)) { mk.bought = null; mkRender(); mkLoadBought(); } };
 $("#mkTest").onclick = async () => {
   const x = mkView[0]; if (!x || mk.view !== "customers") return log("Switch to the Customers view first.");
   const to = prompt("Your own WhatsApp number (03XX XXXXXXX). The test uses the name " + x.name + " but is sent only to you:"); if (!to) return;
-  try { const d = await post({ action: "mk_send", items: [{ phone: x.phone, name: x.name, store: x.store }], days: Number($("#mkDays2").value) || 14, testTo: to, image: $("#mkTpl").value === "img" }); const r = d.results[0]; log(r.ok ? "Test sent. Link: " + r.link : "Couldn't send the test: " + (r.error || r.skipped)); }
+  try { const d = await post({ action: "mk_send", items: [{ phone: x.phone, name: x.name, store: x.store }], testTo: to, image: $("#mkTpl").value === "img" }); const r = d.results[0]; log(r.ok ? "Test sent. Link: " + r.link : "Couldn't send the test: " + (r.error || r.skipped)); }
   catch (e) { log("Couldn't send the test: " + e.message); }
 };
 $("#mkResBtn").onclick = async () => {
   $("#mkResults").innerHTML = '<p class="note">Checking which codes were used…</p>';
   try {
     const d = await post({ action: "mk_results" });
+    mkKeepBought(d); mkRender();
     const rows = d.orders.map(o => "<tr><td><strong>" + esc(o.name) + '</strong><div class="sub">' + esc(o.store) + "</div></td><td>" + esc(o.customer) + "</td><td>" + when(o.at) + '</td><td class="n">' + rs(o.amount) + '</td><td class="n">' + rs(o.discount) + "</td></tr>").join("");
     $("#mkResults").innerHTML = '<div class="tbox"><h3>How the 10% offers worked</h3>' + '<table><tr><th>Group</th><th class="n">Sent</th><th class="n" data-tip="Delivered to the phone (includes read). Only offers sent after tracking was added are counted.">Delivered</th><th class="n">Read</th><th class="n" data-tip="Accepted by WhatsApp but no delivery report yet: the phone is off or offline, or the report has not arrived. WhatsApp keeps trying for up to 30 days.">Waiting</th><th class="n" data-tip="Meta did not deliver the message. See the list below for the reason.">Not delivered</th><th class="n">Used</th><th class="n">Rate</th><th class="n">Sales</th><th class="n">Discount</th></tr>' + (d.groups || []).map(g => "<tr><td><strong>" + esc(g.name) + '</strong></td><td class="n">' + g.sent + '</td><td class="n">' + (g.delivered || 0) + '</td><td class="n">' + (g.read || 0) + '</td><td class="n">' + (g.tracked ? Math.max(0, g.sent - (g.delivered || 0) - (g.failed || 0)) : "–") + '</td><td class="n">' + (g.failed ? '<span style="color:var(--rust)">' + g.failed + "</span>" : 0) + '</td><td class="n">' + g.used + '</td><td class="n"><strong>' + g.rate + '%</strong></td><td class="n">' + rs(g.revenue) + '</td><td class="n">' + rs(g.discount) + "</td></tr>").join("") + '</table><table style="margin-top:8px"><tr><td>Offers sent (all groups)</td><td class="n">' + d.sent + '</td></tr><tr><td>Codes used on an order</td><td class="n"><strong>' + d.used + "</strong>" + (d.sent ? " (" + (100 * d.used / d.sent).toFixed(1) + "%)" : "") + '</td></tr><tr><td>Sales from these orders</td><td class="n"><strong>' + rs(d.revenue) + '</strong></td></tr><tr><td>Discount given</td><td class="n">' + rs(d.discount) + "</td></tr></table>" +
       ((d.failed || []).length ? '<details class="fold"><summary>Not delivered (' + d.failed.length + ")</summary><p class=\"sub\">These numbers did not get the offer. Trying again rarely helps, so leave them out of the next send.</p>" + '<table><tr><th>Customer</th><th>Phone</th><th>Group</th><th>Why</th></tr>' + d.failed.map(f => { const c = mk.rows.find(o => o.p === f.phone); return "<tr><td>" + esc(c ? c.c : "–") + "</td><td>" + esc(f.phone) + "</td><td>" + esc(f.group) + '</td><td style="color:var(--rust)">' + esc(f.reason) + "</td></tr>"; }).join("") + "</table></details>" : "") +
@@ -4547,8 +4575,8 @@ function mkStatChip(ph) {
 }
 function mkCsv() {
   const q = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
-  const head = mk.view === "customers" ? ["Customer", "Phone", "City", "Orders", "Total spent", "Average order", "First order", "Last order", "Products", "Offer sent"] : ["Order", "Store", "Customer", "Phone", "City", "Product", "Amount", "Date"];
-  const rows = mkView.map(x => mk.view === "customers" ? [x.name, x.phone, x.city, x.orders, x.spent, Math.round(x.spent / x.orders), pkDay(x.first), pkDay(x.last), x.products.join(" · "), mk.offers[x.phone] ? pkDay(mk.offers[x.phone][1]) : ""] : [x.n, x.s === "herbs" ? "Chitral Herbs" : "Chitral House", x.c, x.p, x.y, x.i, x.a, pkDay(x.d)]);
+  const head = mk.view === "customers" ? ["Customer", "Phone", "City", "Orders", "Total spent", "Average order", "First order", "Last order", "Products", "Offer sent", "Gift sent"] : ["Order", "Store", "Customer", "Phone", "City", "Product", "Amount", "Date"];
+  const rows = mkView.map(x => mk.view === "customers" ? [x.name, x.phone, x.city, x.orders, x.spent, Math.round(x.spent / x.orders), pkDay(x.first), pkDay(x.last), x.products.join(" · "), mk.offers[x.phone] ? pkDay(mk.offers[x.phone][1]) : "", mk.gift[x.phone] ? pkDay(mk.gift[x.phone][1]) : ""] : [x.n, x.s === "herbs" ? "Chitral Herbs" : "Chitral House", x.c, x.p, x.y, x.i, x.a, pkDay(x.d)]);
   const blob = new Blob(["﻿" + [head].concat(rows).map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "marketing-" + mk.view + "-" + pkDay(new Date().toISOString()) + ".csv"; document.body.appendChild(a); a.click(); a.remove();
 }
