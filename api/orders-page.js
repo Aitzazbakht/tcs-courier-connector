@@ -1885,6 +1885,13 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
 #p-advice .wpill.bad{background:rgba(232,66,52,.3);color:#ff6b5e}
 #p-advice tr.ad-bad>td{background:rgba(217,45,32,.16)}
 #p-returns td.num{text-align:right;white-space:nowrap;font-weight:700}
+#p-returns .dpill{display:inline-block;min-width:36px;text-align:center;padding:3px 11px;border-radius:999px;font-weight:800;font-variant-numeric:tabular-nums}
+#p-returns .dpill.ok{background:rgba(47,179,107,.22);color:#2fb36b}
+#p-returns .dpill.warn{background:rgba(245,166,35,.3);color:#f0a020}
+#p-returns .dpill.bad{background:rgba(232,66,52,.3);color:#ff6b5e}
+#p-returns .dpill.crit{background:#d92d20;color:#fff}
+#p-returns tr.sk-crit>td{background:rgba(217,45,32,.22)}
+#p-returns tr.sk-bad>td:last-child,#p-returns tr.sk-warn>td:last-child{box-shadow:inset -3px 0 0 currentColor}
 </style></head>
 <body>
 <div id="splash" aria-hidden="true"><img id="spLogo" class="splogo" alt=""></div>
@@ -2024,10 +2031,11 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
       <label class="field">Search <input type="search" id="rtSearch" placeholder="Name, phone, order, CN, product"></label>
     </div>
     <div id="rtSum" class="rtsum"></div>
+    <div id="rtDays" class="rtsum" hidden></div>
     <div id="rtBulk" class="rtsum" hidden><span class="chip" id="rtSelN"></span><button type="button" class="btn primary" id="rtSendSel">Send message to selected</button><button type="button" class="btn" id="rtClearSel">Clear</button></div>
     <p class="note">Parcels TCS sent back, shown by the day they were booked (nothing before 21 Oct). Set a status when you contact the customer. Parcels marked <b>rts</b> in the shipper advice sheet are read from it every time and shown as RTS (never rebooked). <b>Book this order</b> creates a new cash-on-delivery order in the same store with the same items, address and prices, already marked WhatsApp-confirmed and tagged Rebooked, and marks this return as rebooked.</p>
     <div class="sheet"><div class="scroll"><table>
-      <thead><tr><th style="width:30px"><input type="checkbox" id="rtAll" aria-label="Select all"></th><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th></tr></thead>
+      <thead><tr><th style="width:30px"><input type="checkbox" id="rtAll" aria-label="Select all"></th><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th><th class="n" id="rtDaysTh" hidden>Days</th></tr></thead>
       <tbody id="rtBody"><tr><td colspan="10" class="empty">Open this tab to load the returns.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>What the reason codes mean</summary><div id="rtLegend"></div></details>
@@ -3744,7 +3752,7 @@ function mxEl_items() { return mxmEl ? mxmEl.body.querySelectorAll(".mxm-q,.mxm-
     return r;
   }; }
 const RT_START = "2026-10-21";
-const rt = { sel: new Set(), data: null, loading: false, seq: 0, status: "none", reason: "", sort: "new", q: "" };
+const rt = { band: "", sel: new Set(), data: null, loading: false, seq: 0, status: "none", reason: "", sort: "new", q: "" };
 const RT_ST = [["", "No status"], ["contacted", "Contacted"], ["reorder", "Reorder confirm"], ["dontneed", "Don't need"], ["custom", "Custom text"], ["rebooked", "Rebooked"], ["waiting", "Waiting for reply"], ["notbooked", "Not booked"]];
 const RT_LABEL = { "": "No status", contacted: "Contacted", reorder: "Reorder confirm", dontneed: "Don't need", rts: "RTS", rebooked: "Rebooked", waiting: "Waiting for reply", notbooked: "Not booked" };
 /* ---------- Sheets tab ---------- */
@@ -4672,6 +4680,8 @@ async function loadReturns(refresh) {
   finally { if (my === rt.seq) { rt.loading = false; $("#rtRefresh").disabled = false; } }
 }
 function rtCount() { if (!rt.data) return; const n = rt.data.rows.filter(r => !r.status.key && r.id).length; $("#cReturns").textContent = n || "0"; }
+const rtDaysOf = (r) => r.booked ? Math.max(0, Math.round((Date.parse(dashDay(0)) - Date.parse(r.booked)) / 86400000)) : null;
+const rtBand = (d) => d == null ? "" : d >= 10 ? "crit" : d >= 6 ? "bad" : d >= 4 ? "warn" : "ok";
 function rtKey(r) { if (!r.id && !r.rts) return "unmatched"; return r.status.key === "custom" ? "c:" + String(r.status.text).toLowerCase() : (r.status.key || "none"); }
 function renderReturns() {
   if (!rt.data) return;
@@ -4690,6 +4700,18 @@ function renderReturns() {
   const cmp = { new: (a, b) => String(b.booked).localeCompare(String(a.booked)), old: (a, b) => String(a.booked).localeCompare(String(b.booked)), amount: (a, b) => b.amount - a.amount,
     status: (a, b) => rtStLabel(a).localeCompare(rtStLabel(b)) || String(b.booked).localeCompare(String(a.booked)), reason: (a, b) => String(a.reason ? a.reason.code : "~").localeCompare(String(b.reason ? b.reason.code : "~")) || String(b.booked).localeCompare(String(a.booked)) };
   list = list.slice().sort(cmp[rt.sort] || cmp.new);
+  // "Waiting for reply" is shown day-wise, like Stuck parcels: days since booking, colour bands, longest waiting first.
+  const dayWise = rt.status === "waiting", bandCnt = {};
+  if (!dayWise) rt.band = "";
+  else {
+    list.forEach(r => { const b = rtBand(rtDaysOf(r)); if (b) bandCnt[b] = (bandCnt[b] || 0) + 1; });
+    if (rt.band && !bandCnt[rt.band]) rt.band = "";
+    if (rt.band) list = list.filter(r => rtBand(rtDaysOf(r)) === rt.band);
+    if (rt.sort === "new") list.sort((a, b) => (rtDaysOf(b) ?? -1) - (rtDaysOf(a) ?? -1) || b.amount - a.amount);
+  }
+  $("#rtDaysTh").hidden = !dayWise;
+  $("#rtDays").hidden = !dayWise;
+  $("#rtDays").innerHTML = dayWise ? SK_BANDS.filter(b => bandCnt[b[0]]).map(b => '<button type="button" class="chip' + (rt.band === b[0] ? " ok" : "") + '" data-rtb="' + b[0] + '"><span class="dpill ' + b[0] + '" style="min-width:0;padding:0 8px">' + bandCnt[b[0]] + "</span> " + b[1] + "</button>").join("") : "";
   const tot = list.reduce((t, r) => t + (r.amount || 0), 0);
   $("#rtSum").innerHTML = '<span class="chip">' + list.length + " of " + rows.length + " returns</span><span class=\"chip\">" + rs(tot) + "</span>" + stList.filter(x => stc[x[0]]).map(x => '<button type="button" class="chip' + (rt.status === x[0] ? " ok" : "") + '" data-rtf="' + esc(x[0]) + '">' + esc(x[1]) + " " + stc[x[0]] + "</button>").join("");
   const opt = (v, label, on, t) => '<option value="' + esc(v) + '"' + (t != null ? ' data-t="' + esc(t) + '"' : "") + (on ? " selected" : "") + ">" + esc(label) + "</option>";
@@ -4707,11 +4729,13 @@ function renderReturns() {
       : '<button type="button" class="btn rtmsg" data-id="' + esc(r.id) + '">Send message</button>' + (r.msgErr ? '<div class="rterr">Not sent: ' + esc(r.msgErr) + "</div>" : "");
     const cbx = r.canBook && !r.rebookedAs && r.status.key !== "rts" && r.status.key !== "rebooked" ? '<input type="checkbox" class="rtck" data-id="' + esc(r.id) + '"' + (rt.sel.has(r.id) ? " checked" : "") + ' aria-label="Select">' : "";
     const book = r.status.key === "rts" ? '<span class="chip bad">RTS, not sent again</span>' : r.rebookedAs ? '<span class="chip ok">Rebooked ' + esc(r.rebookedAs) + "</span>" : r.status.key === "rebooked" ? '<span class="chip ok">Rebooked</span>' : r.loose && !r.loose.confident ? '<span class="sub">Not sure this is the right order, so it is not booked from here</span>' : r.canBook ? '<button class="btn primary rtbook" data-id="' + esc(r.id) + '">' + (r.err ? "Try again" : "Book this order") + "</button>" + (r.err ? '<div class="rterr">No order was created: ' + esc(r.err) + "</div>" : "") : '<span class="sub">–</span>';
-    return "<tr><td>" + cbx + "</td><td>" + esc(r.customer || "–") + '<div class="sub">' + (r.phone ? '<a href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : "") + "</div></td>" +
+    const days = dayWise ? rtDaysOf(r) : null, band = rtBand(days);
+    return "<tr" + (band ? ' class="sk-' + band + '"' : "") + "><td>" + cbx + "</td><td>" + esc(r.customer || "–") + '<div class="sub">' + (r.phone ? '<a href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : "") + "</div></td>" +
       '<td><span class="order">' + esc(r.order || "–") + "</span>" + (r.storeLabel ? storeBadge(r) : "") + '<div class="sub">' + (r.booked ? "Booked " + esc(r.booked) + " · " : "") + esc(r.tcsState) + "</div>" + (!r.id ? '<div class="sub">No Shopify order found for this parcel</div>' : r.loose ? '<div class="sub" data-tip="This parcel was booked outside the app, so the order was found by the customer name ' + esc(r.loose.how === "name and amount" ? "and amount" : "and city") + '.">' + (r.loose.confident ? "Order found by name and amount" : "Possible match: check it in Shopify") + "</div>" : "") + '<div class="sub"><a href="https://www.tcsexpress.com/track/' + esc(r.cn) + '" target="_blank" rel="noopener">' + esc(r.cn) + "</a></div></td>" +
       '<td><div class="rtaddrv">' + esc(r.address || "–") + '<div class="sub">' + esc(r.city) + "</div></div>" + (r.canBook ? '<button type="button" class="link rtedit" data-id="' + esc(r.id) + '">Edit address</button>' +
         '<div class="rtaddr" hidden><textarea class="rta" rows="3" placeholder="New address">' + esc(r.address) + '</textarea><input class="rtc" placeholder="City" value="' + esc(r.city) + '"><input class="rtp" type="tel" placeholder="New phone (optional)"><div class="rtab"><button type="button" class="btn primary rtasave" data-id="' + esc(r.id) + '">Save address</button><button type="button" class="btn rtacancel">Cancel</button></div></div>' : "") + "</td>" +
-      "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + ask + "</td><td>" + book + "</td></tr>";
+      "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + ask + "</td><td>" + book + "</td>" +
+      (dayWise ? '<td class="num">' + (days == null ? '<span class="sub">no date</span>' : '<span class="dpill ' + band + '">' + days + '</span><div class="sub">booked ' + esc(r.booked) + "</div>") + "</td>" : "") + "</tr>";
   }).join("") : '<tr><td colspan="10" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
   const okIds = new Set(list.filter(r => r.canBook && !r.rebookedAs && r.status.key !== "rts" && r.status.key !== "rebooked").map(r => r.id));
   rt.sel.forEach(i => { if (!okIds.has(i)) rt.sel.delete(i); });
@@ -4796,6 +4820,7 @@ $("#rtBody").addEventListener("click", async (e) => {
   } catch (x) { r.err = x.message; log("Couldn't create the order: " + x.message); renderReturns(); }
 });
 $("#rtSum").addEventListener("click", (e) => { const b = e.target.closest("[data-rtf]"); if (!b) return; rt.status = rt.status === b.dataset.rtf ? "" : b.dataset.rtf; renderReturns(); });
+$("#rtDays").addEventListener("click", (e) => { const b = e.target.closest("[data-rtb]"); if (!b) return; rt.band = rt.band === b.dataset.rtb ? "" : b.dataset.rtb; renderReturns(); });
 $("#rtStatus").onchange = () => { rt.status = $("#rtStatus").value; renderReturns(); };
 $("#rtReason").onchange = () => { rt.reason = $("#rtReason").value; renderReturns(); };
 
