@@ -2035,7 +2035,7 @@ html[data-mx] #prBody .pr .chk .keep>svg,html[data-mx] #prBody .pr .chk>svg{back
     <div id="rtBulk" class="rtsum" hidden><span class="chip" id="rtSelN"></span><button type="button" class="btn primary" id="rtSendSel">Send message to selected</button><button type="button" class="btn" id="rtClearSel">Clear</button></div>
     <p class="note">Parcels TCS sent back, shown by the day they were booked (nothing before 21 Oct). Set a status when you contact the customer. Parcels marked <b>rts</b> in the shipper advice sheet are read from it every time and shown as RTS (never rebooked). <b>Book this order</b> creates a new cash-on-delivery order in the same store with the same items, address and prices, already marked WhatsApp-confirmed and tagged Rebooked, and marks this return as rebooked.</p>
     <div class="sheet"><div class="scroll"><table>
-      <thead><tr><th style="width:30px"><input type="checkbox" id="rtAll" aria-label="Select all"></th><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th><th class="n" id="rtDaysTh" hidden>Days</th></tr></thead>
+      <thead><tr><th style="width:30px"><input type="checkbox" id="rtAll" aria-label="Select all"></th><th>Customer</th><th>Order</th><th>Address</th><th>Products</th><th class="n">Amount</th><th>Reason</th><th>Status</th><th>Ask customer</th><th>Book</th><th class="n" id="rtDaysTh" hidden>Days since message</th></tr></thead>
       <tbody id="rtBody"><tr><td colspan="10" class="empty">Open this tab to load the returns.</td></tr></tbody>
     </table></div></div>
     <details class="howto"><summary>What the reason codes mean</summary><div id="rtLegend"></div></details>
@@ -4680,7 +4680,9 @@ async function loadReturns(refresh) {
   finally { if (my === rt.seq) { rt.loading = false; $("#rtRefresh").disabled = false; } }
 }
 function rtCount() { if (!rt.data) return; const n = rt.data.rows.filter(r => !r.status.key && r.id).length; $("#cReturns").textContent = n || "0"; }
-const rtDaysOf = (r) => r.booked ? Math.max(0, Math.round((Date.parse(dashDay(0)) - Date.parse(r.booked)) / 86400000)) : null;
+// Days since the WhatsApp message was (last) sent. Messages sent before the day was recorded were sent on or before RT_ASK_SINCE.
+const RT_ASK_SINCE = "2026-12-26";
+const rtDaysOf = (r) => Math.max(0, Math.round((Date.parse(dashDay(0)) - Date.parse(r.askedOn || RT_ASK_SINCE)) / 86400000));
 const rtBand = (d) => d == null ? "" : d >= 10 ? "crit" : d >= 6 ? "bad" : d >= 4 ? "warn" : "ok";
 function rtKey(r) { if (!r.id && !r.rts) return "unmatched"; return r.status.key === "custom" ? "c:" + String(r.status.text).toLowerCase() : (r.status.key || "none"); }
 function renderReturns() {
@@ -4700,14 +4702,14 @@ function renderReturns() {
   const cmp = { new: (a, b) => String(b.booked).localeCompare(String(a.booked)), old: (a, b) => String(a.booked).localeCompare(String(b.booked)), amount: (a, b) => b.amount - a.amount,
     status: (a, b) => rtStLabel(a).localeCompare(rtStLabel(b)) || String(b.booked).localeCompare(String(a.booked)), reason: (a, b) => String(a.reason ? a.reason.code : "~").localeCompare(String(b.reason ? b.reason.code : "~")) || String(b.booked).localeCompare(String(a.booked)) };
   list = list.slice().sort(cmp[rt.sort] || cmp.new);
-  // "Waiting for reply" is shown day-wise, like Stuck parcels: days since booking, colour bands, longest waiting first.
+  // "Waiting for reply" is shown day-wise, like Stuck parcels: days since the message was sent, colour bands, longest waiting first.
   const dayWise = rt.status === "waiting", bandCnt = {};
   if (!dayWise) rt.band = "";
   else {
     list.forEach(r => { const b = rtBand(rtDaysOf(r)); if (b) bandCnt[b] = (bandCnt[b] || 0) + 1; });
     if (rt.band && !bandCnt[rt.band]) rt.band = "";
     if (rt.band) list = list.filter(r => rtBand(rtDaysOf(r)) === rt.band);
-    if (rt.sort === "new") list.sort((a, b) => (rtDaysOf(b) ?? -1) - (rtDaysOf(a) ?? -1) || b.amount - a.amount);
+    if (rt.sort === "new") list.sort((a, b) => rtDaysOf(b) - rtDaysOf(a) || !!a.askedOn - !!b.askedOn || b.amount - a.amount);
   }
   $("#rtDaysTh").hidden = !dayWise;
   $("#rtDays").hidden = !dayWise;
@@ -4735,7 +4737,7 @@ function renderReturns() {
       '<td><div class="rtaddrv">' + esc(r.address || "–") + '<div class="sub">' + esc(r.city) + "</div></div>" + (r.canBook ? '<button type="button" class="link rtedit" data-id="' + esc(r.id) + '">Edit address</button>' +
         '<div class="rtaddr" hidden><textarea class="rta" rows="3" placeholder="New address">' + esc(r.address) + '</textarea><input class="rtc" placeholder="City" value="' + esc(r.city) + '"><input class="rtp" type="tel" placeholder="New phone (optional)"><div class="rtab"><button type="button" class="btn primary rtasave" data-id="' + esc(r.id) + '">Save address</button><button type="button" class="btn rtacancel">Cancel</button></div></div>' : "") + "</td>" +
       "<td>" + (r.items.length ? r.items.map(i => esc(i.title) + " &times;" + i.qty).join("<br>") : '<span class="sub">–</span>') + '</td><td class="num">' + rs(r.amount) + "</td><td>" + rc + "</td><td>" + stc2 + "</td><td>" + ask + "</td><td>" + book + "</td>" +
-      (dayWise ? '<td class="num">' + (days == null ? '<span class="sub">no date</span>' : '<span class="dpill ' + band + '">' + days + '</span><div class="sub">booked ' + esc(r.booked) + "</div>") + "</td>" : "") + "</tr>";
+      (dayWise ? '<td class="num">' + ('<span class="dpill ' + band + '">' + days + (r.askedOn ? "" : "+") + '</span><div class="sub">' + (r.askedOn ? "sent " + esc(r.askedOn) : "sent by " + RT_ASK_SINCE) + "</div>") + "</td>" : "") + "</tr>";
   }).join("") : '<tr><td colspan="10" class="empty">' + (rows.length ? "No returns match these filters." : "No returned parcels in this range.") + "</td></tr>";
   const okIds = new Set(list.filter(r => r.canBook && !r.rebookedAs && r.status.key !== "rts" && r.status.key !== "rebooked").map(r => r.id));
   rt.sel.forEach(i => { if (!okIds.has(i)) rt.sel.delete(i); });
@@ -4746,7 +4748,7 @@ function renderReturns() {
 // Send the "do you want it again?" WhatsApp message to one return. setStatus = also set that status (used by "working").
 async function rtAsk(r, setStatus) {
   const d = await post({ action: "return_message", id: r.id, reason: r.reason ? r.reason.code : "", status: setStatus || "" });
-  r.status = d.status; r.asked = true; r.msgErr = "";
+  r.status = d.status; r.asked = true; r.askedOn = d.askedOn || r.askedOn; r.msgErr = "";
   return d;
 }
 // The "working" status sends the message by itself, once.

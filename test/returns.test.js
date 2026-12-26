@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 Object.assign(process.env, { TCS_BEARER_TOKEN: "b", TCS_USERNAME: "u", TCS_PASSWORD: "p", CONNECTOR_KEY: "k", SHOPIFY_ACCESS_TOKEN: "t", SHOPIFY_SHOP: "house.myshopify.com", SHOPIFY_SHOP_HERBS: "" });
 const { parseAdvice } = await import("../lib/shipperadvice.js");
-const { pickLoose, nameScore, buildAddressUpdate, setReturnAddress, reasonOfTrack, statusOfTags, tagForStatus, buildRebookInput, REASONS, listReturns, setReturnStatus, rebookReturn, returnMessageParams, customerReason } = await import("../lib/returns.js");
+const { pickLoose, nameScore, buildAddressUpdate, setReturnAddress, reasonOfTrack, statusOfTags, tagForStatus, buildRebookInput, REASONS, listReturns, setReturnStatus, rebookReturn, returnMessageParams, customerReason, askedOnOf } = await import("../lib/returns.js");
 
 test("reason codes: refusal wins, TCS codes and text map to short codes", () => {
   assert.equal(reasonOfTrack({ deliveryinfo: [{ code: "RS", status: "Returned to shipper" }, { code: "HN", status: "Consignee not home" }, { code: "RD", status: "Refused to accept" }] }).code, "RD");
@@ -178,4 +178,9 @@ test("Ask customer: new statuses are tags, and the message text uses a plain rea
   assert.equal(customerReason("??"), customerReason("OT"));
   const p = returnMessageParams({ name: "#51125", shippingAddress: { firstName: "salman" }, tags: ["COD-2550"], totalPriceSet: { shopMoney: { amount: "2550" } } }, "BA");
   assert.deepEqual(p, ["Salman", "#51125", "the address was not complete", "2,550"]);
+});
+
+test("the day the message was last sent is read from the order tags", () => {
+  assert.equal(askedOnOf(["ret-asked", "ret-asked-on:2026-12-26", "ret-asked-on:2026-12-28"]), "2026-12-28");
+  assert.equal(askedOnOf(["ret-asked"]), "");
 });
