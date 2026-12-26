@@ -4535,8 +4535,8 @@ async function mkSendOffers() {
   let ok = 0, fail = 0, skip = 0;
   const list = todo.slice(0, n);
   try {
-    for (let i = 0; i < list.length && !mk.stop; i += 15) {
-      const batch = list.slice(i, i + 15).map(x => ({ phone: x.phone, name: x.name, store: x.store }));
+    for (let i = 0; i < list.length && !mk.stop; i += 10) {
+      const batch = list.slice(i, i + 10).map(x => ({ phone: x.phone, name: x.name, store: x.store }));
       log("Sending offers… " + (ok + fail + skip) + " of " + list.length);
       const d = await post({ action: "mk_send", items: batch, cap, image: $("#mkTpl").value === "img", group: grp });
       d.results.forEach(r => { if (r.ok) ok++; else if (r.skipped) skip++; else { fail++; if (fail <= 3) log("Couldn't send to " + r.phone + ": " + r.error); } });

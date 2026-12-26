@@ -58,3 +58,12 @@ test("full lists still send: nothing over Shopify's 128 KB is ever written", { s
   assert.equal(status["3099999999"].s, "sent");
   for (const v of Object.values(settings)) assert.ok(Buffer.byteLength(v) <= 131072);
 });
+
+test("a busy Shopify is asked again", async () => {
+  const real = globalThis.fetch;
+  let tries = 0;
+  globalThis.fetch = async (url, init) => (String(url).includes("graphql") && ++tries === 1
+    ? new Response(JSON.stringify({ errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }] }), { headers: { "content-type": "application/json" } })
+    : real(url, init));
+  try { await offerState(); assert.ok(tries > 1); } finally { globalThis.fetch = real; }
+});
